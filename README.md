@@ -175,6 +175,12 @@ npm start
 - OBS: http://127.0.0.1:4310/overlay, kích thước 1920 × 1080.
 - Dừng bằng Ctrl+C. Sau khi cập nhật source, build lại rồi khởi động lại backend.
 
+Lần đầu chạy, Studio tự kiểm tra bản game hiện hành và tải ảnh Data Dragon
+(tướng, đồ, phép, rune) vào `public/ddragon/` (khoảng 20 MB, cần Internet). Các
+lần sau chỉ tải khi game đổi bản và tự xoá bản cũ. Trang Studio và OBS đang mở
+tự nạp ảnh mới, không cần build lại. Thư mục này không theo Git, trừ bản demo
+`15.20.1`. Khi chưa tải xong, ảnh của bản mới có thể chưa hiện.
+
 Backend chỉ lắng nghe trên máy local. Không mở port ra LAN hoặc Internet.
 Không dùng `npm ci --omit=dev`: backend hiện chạy bằng `tsx`.
 
@@ -189,7 +195,9 @@ và camera được hướng dẫn tại
 
 1. Vào **Cấu hình trận đấu** để đặt tên đội, màu, logo, tỉ số và layout.
    Logo không bắt buộc. Lưu cấu hình để cập nhật Studio và OBS.
-2. Vào **Nguồn dữ liệu** để chọn nguồn trận. Tắt dữ liệu mẫu khi phát thật.
+2. Mở LeagueBroadcast trước khi vào trận hoặc replay (xem
+   [Nguồn dữ liệu](#nguồn-dữ-liệu)). Studio mặc định dùng nguồn LeagueBroadcast.
+   Tắt dữ liệu mẫu khi phát thật.
 3. Mở **Cấm chọn** để nhập huấn luyện viên, cấm theo series và đổi bên. Pick/ban
    tự chạy theo LoL Client khi vào phòng chọn tướng; cần client đang mở.
 4. Dùng **Phát sóng** để bật leaderboard, rune, timer nhà lính và layout tối giản.
@@ -202,33 +210,56 @@ hoặc nhãn kiểm thử. Trạng thái nguồn và cảnh báo nằm trong Stu
 
 ## Nguồn dữ liệu
 
+Từ bản LoL 16.24, Vanguard bảo vệ cả trận spectator và replay, nên không còn
+nạp thư viện đọc dữ liệu vào game đang chạy được nữa. Nguồn chính của Studio vì
+thế là **LeagueBroadcast (LB) chạy song song**: LB tự xử lý phần Vanguard,
+Studio chỉ đọc feed của LB.
+
 | Nguồn | Điều kiện |
 | --- | --- |
-| LeagueBroadcast | LB chạy riêng và đang xuất feed spectator |
-| Collector tích hợp | Cần runtime, DLL và cache local được chuẩn bị riêng |
-| Riot local | Chỉ có các field mà API local cung cấp |
+| LeagueBroadcast (mặc định) | App LB 1.15.7 trở lên đang chạy, đã đăng nhập; feed `ws://127.0.0.1:58869/ws/in` |
+| Riot local | Không cần LB; chỉ có các field Live Client API cung cấp (không có vàng từng người) |
 | LCU champ-select | Cấm chọn: LoL Client đang mở, đọc cục bộ, chỉ đọc |
 | Bản ghi | Cần thư mục capture trên máy; không đi kèm Git |
+| Collector tích hợp | Không dùng được với trận đang chạy trên bản game hiện tại (xem bên dưới) |
 
-Chạy collector tích hợp bằng `npm run start:collector` hoặc
-`npm run start:collector:no-auth` sau khi chuẩn bị runtime.
-Clone repository không tự có DLL, runtime hoặc tài khoản collector.
-Xem [hướng dẫn collector](collector/docs/PROJECT-RUNBOOK.vi.md).
+### Chạy với LeagueBroadcast
 
-Ghi trận với collector không tài khoản bằng terminal thứ hai:
+1. Mở app LB và đăng nhập. Nên bật DNS ổn định: LB tải thư viện theo bản game
+   từ máy chủ của LB, mạng chậm có thể làm LB kẹt ở trạng thái đang tải.
+2. Chạy `npm start`, vào Studio. Nguồn mặc định đã là **LeagueBroadcast**.
+3. Vào trận spectator hoặc mở replay. LB sẽ **tự tắt game và mở lại một lần**;
+   đây là cách LB xử lý Vanguard, không phải lỗi.
+4. Khi log LB có dòng "Connected to lib and features granted", Studio nhận dữ liệu
+   và thẻ người chơi hiện số người.
+
+Không chạy collector tích hợp cùng lúc với LB. Collector giữ khoá nạp thư viện
+của trận, khiến LB chỉ vào được với vai trò client và không nhận dữ liệu (log LB
+báo "Another host owns lblib injection"). Chọn nguồn LeagueBroadcast trong Studio
+sẽ tự tắt collector.
+
+Trận có đội thiếu người (ví dụ 5 đấu 4 bot) vẫn được nhận khi hai danh sách
+người chơi trong feed LB khớp nhau; ô trống của đội thiếu người để trống.
+
+Ghi trận từ feed LB để dùng trong Phòng thử (tham số là thời lượng tối đa, tính
+bằng mili giây, tối đa 4 giờ):
 
 ```powershell
-npm run capture:collector -- 10800000
+npm run capture:lb -- 10800000
 ```
 
-Dừng ghi ở terminal khác:
-
-```powershell
-npm run capture:collector:stop
-```
-
-Bản ghi nằm trong `data/captures`, nhịp mục tiêu 0,5 giây. Giữ nguyên bản gốc.
+Bản ghi nằm trong `data/captures/lb-…`. Giữ nguyên bản gốc.
 [Hướng dẫn trận thật](docs/LIVE_MATCH_RUNBOOK.md) có quy trình kiểm tra chi tiết.
+
+### Collector tích hợp
+
+Collector (`npm run start:collector`, `npm run start:collector:no-auth`,
+`npm run capture:collector`) nạp thư viện của LB trực tiếp vào game. Trên bản
+game hiện tại, Vanguard chặn bước này nên collector chỉ báo
+`native_connection_failed` hoặc chờ mãi. Mã nguồn vẫn giữ trong `collector/` để
+đối chiếu; project không chép lại cách LB mở lại game từ bản copy file game vì
+trái nguyên tắc không can thiệp file game. Xem
+[hướng dẫn collector](collector/docs/PROJECT-RUNBOOK.vi.md).
 
 ## Phần chưa hoàn tất
 
@@ -237,7 +268,9 @@ Bản ghi nằm trong `data/captures`, nhịp mục tiêu 0,5 giây. Giữ nguy�
   đổi sang spectator. File replay thử nghiệm do tài khoản người chơi tải;
   hướng đọc metadata đang tạm hoãn.
 - Postgame đi theo replay `.rofl` (tự theo dõi thư mục Replays, kèm sổ trận từ
-  collector). Riot API và LCU EOG đã gỡ khỏi project.
+  nguồn trận đang chọn). Riot API và LCU EOG đã gỡ khỏi project.
+- Collector tích hợp không chạy được với trận đang mở do Vanguard; in-game hiện
+  phụ thuộc LB chạy song song. Riot local là phương án dự phòng thiếu vàng.
 - Damage theo giao tranh, một số stack champion và telemetry khác còn thiếu mẫu.
 - Ẩn riêng dấu 18+ VNG trong game đang để nghiên cứu. Valorant và REA giữ riêng.
 

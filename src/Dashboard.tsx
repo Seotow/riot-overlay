@@ -137,12 +137,13 @@ export function SourcePanel({ state, observation, report, connected, send }: Pro
   const sample = useFresh(connected ? observation : null);
   const coverage = sourceCoverage(sample);
   const choices = [
+    ["leaguebroadcast", "LeagueBroadcast"],
     ["collector-accountless", "LeagueCollector"],
     ["riot", "Riot Live Client"],
     ["recording", "Bản ghi"],
   ];
-  // LeagueBroadcast and the account-based collector stay supported by the server but are not offered.
-  const hidden = ["leaguebroadcast", "league-collector"];
+  // The account-based collector stays supported by the server but is not offered.
+  const hidden = ["league-collector"];
   return (
     <section className="source-panel">
       <div className="section-heading">

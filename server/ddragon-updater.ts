@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { access, readFile, readdir, rm } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { applyLiveCatalog } from "../shared/live-assets";
+import { applyRunePaths } from "../shared/rune-summary";
 // https://riot-api-libraries.readthedocs.io/en/latest/ddragon.html: realms/<region>.json carries the
 // Data Dragon version (`dd`) that is live for players; versions.json[0] can be ahead of it.
 const base = "https://ddragon.leagueoflegends.com";
@@ -22,10 +24,31 @@ export async function latestVersion(): Promise<string> {
   if (typeof first !== "string" || !semver.test(first)) throw Error("Invalid Data Dragon version");
   return first;
 }
+// The current patch is downloaded beside the Git-ignored images, not into shared/generated.
+const runtimeCatalog = resolve(ddragonRoot, "live-catalog.json");
+const runtimeRunePaths = resolve(ddragonRoot, "rune-paths.json");
+/** Version of the downloaded catalog, only when its images are also on disk (fresh clones have none). */
 export async function installedVersion(): Promise<string | null> {
   try {
-    const catalog = JSON.parse(await readFile(resolve(generatedRoot, "live-catalog.json"), "utf8"));
-    return semver.test(catalog.version) ? catalog.version : null;
+    const catalog = JSON.parse(await readFile(runtimeCatalog, "utf8"));
+    if (!semver.test(catalog.version)) return null;
+    await access(resolve(ddragonRoot, catalog.version, "manifest.json"));
+    return catalog.version;
+  } catch {
+    return null;
+  }
+}
+/** Loads the downloaded catalog into memory; the committed baseline stays when it is missing. */
+export async function loadRuntimeCatalog(): Promise<string | null> {
+  try {
+    const version = await installedVersion();
+    if (!version) return null;
+    const catalog = JSON.parse(await readFile(runtimeCatalog, "utf8"));
+    if (!applyLiveCatalog(catalog)) return null;
+    try {
+      applyRunePaths(JSON.parse(await readFile(runtimeRunePaths, "utf8")));
+    } catch {}
+    return version;
   } catch {
     return null;
   }
@@ -65,13 +88,17 @@ function runSync(version: string) {
   });
 }
 // Runs in the background after start: offline or failed downloads leave the current assets untouched.
-export async function updateDataDragon(log: (message: string) => void = console.log) {
+export async function updateDataDragon(
+  log: (message: string) => void = console.log,
+  onUpdated: (version: string) => void = () => {},
+) {
   try {
     const [latest, current] = await Promise.all([latestVersion(), installedVersion()]);
     if (latest !== current) {
       log(`Data Dragon: ${current ?? "chưa có"} → ${latest}, đang tải...`);
       await runSync(latest);
-      log(`Data Dragon ${latest}: đã tải xong. Chạy "npm run build" để bản đóng gói dùng ảnh mới.`);
+      if ((await loadRuntimeCatalog()) === latest) onUpdated(latest);
+      log(`Data Dragon ${latest}: đã tải xong và áp dụng.`);
     }
     const removed = await pruneOldVersions(latest);
     if (removed.length) log(`Data Dragon: đã xóa bản cũ ${removed.join(", ")}`);

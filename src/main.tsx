@@ -16,6 +16,8 @@ import {
   X,
 } from "lucide-react";
 import { observerFrameSchema, type ObserverFrame } from "../shared/observer";
+import { applyLiveCatalog } from "../shared/live-assets";
+import { applyRunePaths } from "../shared/rune-summary";
 import type { Command, State } from "../shared/schema";
 import { Diagnostics } from "./Diagnostics";
 import { MatchConfig, ProductionDesk } from "./Production";
@@ -103,6 +105,8 @@ function useSession() {
           setObservation(parsed.success ? parsed.data : null);
         }
         if (data.type === "snapshot") setState(data.state);
+        // The server finished downloading a new Data Dragon patch.
+        if (data.type === "assets") window.dispatchEvent(new Event(assetsEvent));
         if (data.type === "error") setError(data.message);
       };
       ws.onclose = () => {
@@ -396,4 +400,27 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+// The current patch catalog is downloaded by the server (Git keeps only a baseline). Pages load it
+// before the first render and again when the server announces a newer patch.
+const assetsEvent = "rift-studio-assets";
+async function loadAssetCatalog() {
+  const [catalog, runes] = await Promise.all(
+    ["live-catalog", "rune-paths"].map((name) =>
+      fetch(`/ddragon/${name}.json`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ),
+  );
+  if (applyLiveCatalog(catalog)) applyRunePaths(runes);
+}
+function Root() {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    const reload = () => void loadAssetCatalog().then(() => setEpoch((e) => e + 1));
+    window.addEventListener(assetsEvent, reload);
+    return () => window.removeEventListener(assetsEvent, reload);
+  }, []);
+  // Remount once per new patch so memoized views pick up the new icons.
+  return <App key={epoch} />;
+}
+void loadAssetCatalog().then(() => createRoot(document.getElementById("root")!).render(<Root />));

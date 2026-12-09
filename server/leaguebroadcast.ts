@@ -32,16 +32,21 @@ export function normalizeLeagueBroadcast(raw: unknown, now: string): IngameSampl
   const teams = obj(s.scoreboardBottom).teams;
   if (!Array.isArray(teams) || teams.length !== 2) return null;
   const players: unknown[] = [];
-  for (let side = 0; side < 2; side++) {
+  // Side and row of each player in the feed, so short rosters (custom/bot games) keep their team.
+  const origin: Array<[side: 0 | 1, slot: number]> = [];
+  for (const side of [0, 1] as const) {
     const rows = obj(teams[side]).players;
-    if (!Array.isArray(rows) || rows.length !== 5) return null;
+    if (!Array.isArray(rows) || rows.length > 5) return null;
     const details = Array.isArray(obj(obj(s.tabs)[side === 0 ? "Order" : "Chaos"]).players)
       ? (obj(obj(s.tabs)[side === 0 ? "Order" : "Chaos"]).players as unknown[])
       : [];
+    // A short roster is accepted only when both lists agree (a real 5v4 custom/bot game);
+    // a half-loaded frame where they disagree is still rejected.
+    if (rows.length < 5 && details.length !== rows.length) return null;
     for (let slot = 0; slot < rows.length; slot++) {
       const row = rows[slot];
       const p = obj(row);
-      const detail = details.length === 5 ? obj(details[slot]) : {};
+      const detail = details.length === rows.length ? obj(details[slot]) : {};
       const health = obj(detail.health);
       const resource = obj(detail.resource);
       const abilities = Array.isArray(detail.abilities) ? detail.abilities.map(obj) : [];
@@ -55,6 +60,7 @@ export function normalizeLeagueBroadcast(raw: unknown, now: string): IngameSampl
       };
       const perks = Array.isArray(detail.perks) ? detail.perks.map(obj) : [];
       const keystone = perks.find((perk) => Number.isInteger(perk.id) && Number(perk.id) > 0);
+      origin.push([side, slot]);
       players.push({
         team: side === 0 ? "ORDER" : "CHAOS",
         riotIdGameName: p.riotIdGameName ?? detail.riotIdGameName,
@@ -96,6 +102,7 @@ export function normalizeLeagueBroadcast(raw: unknown, now: string): IngameSampl
       });
     }
   }
+  if (!players.length) return null;
   try {
     const sample = normalizeIngame(
       { allPlayers: players, gameData: { gameTime: s.gameTime } },
@@ -200,11 +207,12 @@ export function normalizeLeagueBroadcast(raw: unknown, now: string): IngameSampl
       observedAt: now,
     });
     sample.players.forEach((player, index) => {
-      const side = index < 5 ? 0 : 1,
-        slot = index % 5;
+      const [side, slot] = origin[index];
+      const rows = obj(teams[side]).players as unknown[];
       const details = obj(obj(s.tabs)[side === 0 ? "Order" : "Chaos"]).players;
-      const detail = Array.isArray(details) && details.length === 5 ? obj(details[slot]) : {};
-      const row = obj(obj(teams[side]).players[slot]);
+      const detail =
+        Array.isArray(details) && details.length === rows.length ? obj(details[slot]) : {};
+      const row = obj(rows[slot]);
       const rowItems = Array.isArray(row.items) ? row.items.map(obj) : [];
       player.itemCounters = observed(projectItemCounters(rowItems));
       const questItem = rowItems.find(
@@ -457,7 +465,7 @@ export class LeagueBroadcastSource {
     const previous = this.objectiveBaseline;
     const observedBaron = (["Order", "Chaos"] as const).map((side) => {
       const players = obj(tabs[side]).players;
-      return Array.isArray(players) && players.length === 5
+      return Array.isArray(players) && players.length > 0
         ? players.some((player) => obj(player).hasBaron === true)
         : null;
     }) as [boolean | null, boolean | null];

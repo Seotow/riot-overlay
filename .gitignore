@@ -33,3 +33,7 @@ collector/**/captures/
 .dev-build/
 .test-build/
 
+# Data Dragon theo bản game hiện hành: Studio tự tải khi khởi động (server/ddragon-updater.ts).
+# Chỉ giữ bản 15.20.1, baseline demo/test khoá cứng theo AGENTS.md.
+public/ddragon/*
+!public/ddragon/15.20.1/

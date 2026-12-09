@@ -1,6 +1,23 @@
-import data from "./generated/rune-paths.json";
+import baseline from "./generated/rune-paths.json";
 import { liveCatalog, liveRune } from "./live-assets";
-const paths: Record<string, { treeId: number; keystone: boolean }> = data.paths;
+type RunePaths = Record<string, { treeId: number; keystone: boolean }>;
+let data: { version: string; paths: RunePaths } = baseline;
+let paths: RunePaths = data.paths;
+/** Swaps in the rune paths downloaded with the runtime catalog; malformed input is ignored. */
+export function applyRunePaths(next: unknown): boolean {
+  const n = next as { version?: unknown; paths?: unknown } | null;
+  if (
+    !n ||
+    typeof n.version !== "string" ||
+    !n.paths ||
+    typeof n.paths !== "object" ||
+    Array.isArray(n.paths)
+  )
+    return false;
+  data = { version: n.version, paths: n.paths as RunePaths };
+  paths = data.paths;
+  return true;
+}
 /** LB order verified in capture: 4 primary, 2 secondary, 3 stat shards.
  * Resolve only known metadata IDs; ambiguous/missing paths remain unavailable. */
 export function runeSummary(

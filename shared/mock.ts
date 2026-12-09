@@ -9,7 +9,7 @@ export function createState(): State {
     revision: 0,
     source: "mock",
     mockVisible: false,
-    provider: "collector-accountless",
+    provider: "leaguebroadcast",
     scene: "auto",
     playing: false,
     gameTime: 1538,

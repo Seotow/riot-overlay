@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -20,28 +20,38 @@ import { createState } from "../shared/mock";
 import { recordingSchema } from "../shared/observer";
 const now = Date.UTC(2026, 8, 19),
   at = new Date(now).toISOString();
-test("Riot live catalog assets are local valid PNGs matching the downloaded manifest", () => {
-  const root = `public/ddragon/${liveCatalog.version}`;
-  const manifest = JSON.parse(readFileSync(`${root}/manifest.json`, "utf8"));
-  assert.equal(manifest.version, liveCatalog.version);
-  for (const file of manifest.files) {
-    const bytes = readFileSync(file.path);
-    assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
-  }
-  for (const asset of [
-    ...Object.values(liveCatalog.champions),
-    ...Object.values(liveCatalog.items),
-    ...Object.values(liveCatalog.spells),
-    ...Object.values(liveCatalog.runes),
-  ])
-    assert.ok(readFileSync(resolve("public", `.${asset.icon}`)).length > 100);
-  for (const champion of Object.values(liveCatalog.champions)) {
-    assert.ok(champion.ultimateIcon);
-    assert.ok(readFileSync(resolve("public", `.${champion.ultimateIcon}`)).length > 100);
-  }
-  assert.equal(liveItem(126697)?.name.length! > 0, true);
-});
+// Images of the current patch are not in Git; a fresh clone has them after the first Studio start.
+const liveRoot = `public/ddragon/${liveCatalog.version}`;
+test(
+  "Riot live catalog assets are local valid PNGs matching the downloaded manifest",
+  {
+    skip:
+      !existsSync(`${liveRoot}/manifest.json`) &&
+      "Data Dragon của bản game chưa được tải (chạy npm start một lần)",
+  },
+  () => {
+    const root = liveRoot;
+    const manifest = JSON.parse(readFileSync(`${root}/manifest.json`, "utf8"));
+    assert.equal(manifest.version, liveCatalog.version);
+    for (const file of manifest.files) {
+      const bytes = readFileSync(file.path);
+      assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
+    }
+    for (const asset of [
+      ...Object.values(liveCatalog.champions),
+      ...Object.values(liveCatalog.items),
+      ...Object.values(liveCatalog.spells),
+      ...Object.values(liveCatalog.runes),
+    ])
+      assert.ok(readFileSync(resolve("public", `.${asset.icon}`)).length > 100);
+    for (const champion of Object.values(liveCatalog.champions)) {
+      assert.ok(champion.ultimateIcon);
+      assert.ok(readFileSync(resolve("public", `.${champion.ultimateIcon}`)).length > 100);
+    }
+    assert.equal(liveItem(126697)?.name.length! > 0, true);
+  },
+);
 test("champion raw codes resolve independently of display language, and unsafe identifiers never escape", () => {
   assert.equal(
     resolveChampion({

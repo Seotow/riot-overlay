@@ -25,7 +25,7 @@ import { PostgameStore, ValorantAssets, buildMvp, buildRender } from "./valorant
 import { ValorantRemoteAccess } from "./valorant-remote";
 import { postgameErrorText, postgameSelectSchema } from "../shared/valorant-postgame";
 import { defaultPaths, logoUrl, saveMatchConfig, viewMatchConfig } from "./valorant-config";
-import { updateDataDragon } from "./ddragon-updater";
+import { loadRuntimeCatalog, updateDataDragon } from "./ddragon-updater";
 import { z } from "zod";
 import { COLLECTOR_SAMPLE_INTERVAL_MS, remainingSampleDelay } from "../shared/capture-rules";
 const host = "127.0.0.1",
@@ -56,6 +56,11 @@ const startProvider = process.env.RIOT_OVERLAY_PROVIDER;
 if (startProvider === "riot" || startProvider === "recording") state.provider = startProvider;
 if (process.argv.includes("--collector")) state.provider = "league-collector";
 if (process.argv.includes("--collector-accountless")) state.provider = "collector-accountless";
+// Tests and isolated runs pick a fixed provider; they must not touch the network or the asset folders.
+const ddragonUpdates =
+  process.env.RIOT_OVERLAY_DDRAGON_UPDATE !== "0" && !process.env.RIOT_OVERLAY_PROVIDER;
+// The current patch downloaded on an earlier run replaces the committed baseline catalog.
+if (ddragonUpdates) await loadRuntimeCatalog();
 const postgame = new PostgameService();
 // Nguồn Valorant chỉ mở socket khi Studio/overlay Valorant hỏi lần đầu; không ảnh hưởng LoL.
 const spectraOptions = await loadSpectraOptions();
@@ -679,6 +684,39 @@ const server = createServer(async (req, res) => {
     );
     return;
   }
+  // Data Dragon images and the runtime catalog are served straight from public/ddragon, so a
+  // patch downloaded after start shows without rebuilding dist/.
+  if (req.url?.startsWith("/ddragon/")) {
+    const path = decodeURIComponent(req.url.split("?")[0]);
+    const root = resolve("public", "ddragon");
+    const file = resolve("public", "." + path);
+    const catalog = /^\/ddragon\/(live-catalog|rune-paths)\.json$/.test(path);
+    if (
+      (catalog && !ddragonUpdates) ||
+      (!file.startsWith(root + "/") && !file.startsWith(root + "\\"))
+    ) {
+      res.statusCode = 404;
+      res.end("Not found");
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.setHeader(
+        "Content-Type",
+        extname(file) === ".json"
+          ? "application/json"
+          : extname(file) === ".png"
+            ? "image/png"
+            : "application/octet-stream",
+      );
+      res.setHeader("Cache-Control", catalog ? "no-store" : "public, max-age=86400");
+      res.end(body);
+    } catch {
+      res.statusCode = 404;
+      res.end("Not found");
+    }
+    return;
+  }
   if (vite) {
     vite.middlewares(req, res);
     return;
@@ -943,9 +981,13 @@ async function pollObservation() {
 }
 void pollObservation();
 if (games.isOn("valorant")) void valorantModule.start();
-// Tests and isolated runs pick a fixed provider; they must not touch the network or the asset folders.
-if (process.env.RIOT_OVERLAY_DDRAGON_UPDATE !== "0" && !process.env.RIOT_OVERLAY_PROVIDER)
-  void updateDataDragon();
+if (ddragonUpdates)
+  void updateDataDragon(console.log, (version) => {
+    // Open Studio/OBS pages reload the catalog instead of waiting for a manual refresh.
+    const message = JSON.stringify({ type: "assets", version });
+    for (const client of wss.clients)
+      if (client.readyState === WebSocket.OPEN) client.send(message);
+  });
 server.listen(port, host, () =>
   console.log(`Rift Studio: http://${host}:${port}\nOBS overlay: http://${host}:${port}/overlay`),
 );

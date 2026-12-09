@@ -181,11 +181,16 @@ await save(
   ),
 );
 // Catalog files are written last so a failed download never leaves a half-updated version.
-await save(
-  "shared/generated/rune-paths.json",
-  Buffer.from(JSON.stringify({ version, paths: runePaths }, null, 2) + "\n"),
-);
-await save("shared/generated/live-catalog.json", JSON.stringify(catalog, null, 2));
+// The runtime copy lives beside the (Git-ignored) images and is loaded by the server and pages at
+// start. `--baseline` also refreshes the committed build/test catalog in shared/generated.
+const runePathsJson = Buffer.from(JSON.stringify({ version, paths: runePaths }, null, 2) + "\n");
+const catalogJson = JSON.stringify(catalog, null, 2);
+if (process.argv.includes("--baseline")) {
+  await save("shared/generated/rune-paths.json", runePathsJson);
+  await save("shared/generated/live-catalog.json", catalogJson);
+}
+await save("public/ddragon/rune-paths.json", runePathsJson);
+await save("public/ddragon/live-catalog.json", catalogJson);
 console.log(
   JSON.stringify({
     version,

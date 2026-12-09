@@ -337,6 +337,31 @@ test("LeagueBroadcast adapter rejects demo, incomplete rosters and invalid champ
   assert.equal(normalizeLeagueBroadcast(invalid, now), null);
 });
 
+test("LeagueBroadcast accepts a consistent short roster and keeps each player's team", () => {
+  const shortRed = frame();
+  shortRed.scoreboardBottom.teams[1].players.pop();
+  shortRed.tabs.Chaos.players.pop();
+  const sample = normalizeLeagueBroadcast(shortRed, now)!;
+  assert.equal(sample.players.length, 9);
+  assert.deepEqual(
+    sample.players.map((p) => p.team.value),
+    [...Array(5).fill("ORDER"), ...Array(4).fill("CHAOS")],
+  );
+  const shortBlue = frame();
+  shortBlue.scoreboardBottom.teams[0].players.pop();
+  shortBlue.tabs.Order.players.pop();
+  const blueFirst = normalizeLeagueBroadcast(shortBlue, now)!;
+  assert.deepEqual(
+    blueFirst.players.map((p) => p.team.value),
+    [...Array(4).fill("ORDER"), ...Array(5).fill("CHAOS")],
+  );
+  // The red row that used to be index 4 is no longer read from the blue lists.
+  assert.equal(
+    blueFirst.players[4].championId.value,
+    shortBlue.scoreboardBottom.teams[1].players[0].champion.id,
+  );
+});
+
 test("LeagueBroadcast exposes its upstream loading state without claiming a live frame", () => {
   const source = new LeagueBroadcastSource(() => Date.parse("2026-09-20T00:00:00.000Z"));
   source.accept({
