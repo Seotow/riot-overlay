@@ -5,14 +5,14 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { access, chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createRequire } from "node:module";
 import WebSocket from "ws";
 import { fileURLToPath } from "node:url";
-import { localRoot, workspace } from "../runtime/config.mjs";
+import { localRoot, moduleRoot, workspace } from "../runtime/config.mjs";
 
 const require = createRequire(import.meta.url);
 const exists = (path) =>
@@ -97,6 +97,174 @@ export async function officialPaths() {
   const release = await releaseInfo();
   const dir = resolve(localRoot, "spectra", release.tag.replace(/^v/, ""));
   return { release, dir, exe: resolve(dir, release.executable), profile: resolve(localRoot, "spectra/official-profile") };
+}
+
+/**
+ * Phiên bản gói GEP mà Client nạp ở lần khởi động gần nhất, đọc từ log của chính Client
+ * (profile/logs/main.log). "0.0.0" = máy chủ Overwolf trả gói rỗng: Client không nhận ra game,
+ * không có tên player/match id. null = chưa nạp xong hoặc không đọc được log.
+ */
+export async function gepVersion() {
+  const { profile } = await officialPaths();
+  let text;
+  try {
+    text = await readFile(resolve(profile, "logs/main.log"), "utf8");
+  } catch {
+    return null;
+  }
+  const tail = text.slice(text.lastIndexOf("Starting Overwolf Electron GEP Setup"));
+  return tail.match(/GEP version (\S+) ready!/)?.[1] ?? null;
+}
+
+// ow-electron lưu gói đã tải ở <nền ow-electron>/<uid>/packages/<tên-gói>.owepk. Với Client chạy profile riêng,
+// nền đó là local/spectra/ow-electron; chạy profile mặc định thì là %APPDATA%/ow-electron.
+const owPackagesRoot = async (base) =>
+  (await readdir(base, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => resolve(base, entry.name, "packages"));
+
+/**
+ * Phiên bản GEP mà tiến trình gep THẬT SỰ chạy, đọc từ logs/gep/gep.log ("----316.1.3----").
+ * Khác với gepVersion() (nhãn trong main.log luôn là 0.0.0 vì Overwolf phân giải remote 0.0.0):
+ * giá trị này > 0 nghĩa là plugin game đã nạp bản thật. null = chưa chạy hoặc không đọc được.
+ */
+export async function gepRuntimeVersion() {
+  const { profile } = await officialPaths();
+  // gep.log nằm trong nền ow-electron (<base>/<uid>/logs/gep), không phải profile user-data-dir.
+  const candidates = [
+    ...(await owPackagesRoot(resolve(localRoot, "spectra/ow-electron"))).map((dir) =>
+      resolve(dir, "..", "logs/gep/gep.log"),
+    ),
+    resolve(profile, "logs/gep/gep.log"),
+  ];
+  const found = [];
+  for (const path of candidates) {
+    const text = await readFile(path, "utf8").catch(() => null);
+    if (!text) continue;
+    for (const match of text.matchAll(/-{3,}\s*(\d+\.\d+\.\d+)\s*-{3,}/g)) found.push(match[1]);
+  }
+  const version = found.at(-1);
+  return version && version !== "0.0.0" ? version : null;
+}
+
+/**
+ * Gói Overwolf (GEP + utility) đã từng tải đúng trên máy, dùng làm nguồn khôi phục.
+ * Thứ tự: bản pin trong repo (local/spectra/packages) trước, rồi bản cache ở %APPDATA%.
+ */
+async function packageSources() {
+  const pinned = resolve(localRoot, "spectra/packages");
+  // Gói player phát hành kèm gep-packages/ ở gốc thư mục giải nén (scripts/dev/pack-valorant-player.mjs):
+  // máy player chưa từng tải được gói thật vẫn có nguồn để khôi phục.
+  const bundled = resolve(moduleRoot, "gep-packages");
+  const appData = process.env.APPDATA ? resolve(process.env.APPDATA, "ow-electron") : null;
+  return [pinned, bundled, ...(appData ? await owPackagesRoot(appData) : [])];
+}
+
+/**
+ * Nguồn gói GEP thật sẵn có để khôi phục: 'bundle' (gói player), 'pinned' (local/spectra/packages),
+ * 'machine' (%APPDATA% của máy), hoặc 'none'. Chỉ đọc.
+ */
+export async function gepSourceState() {
+  const [name, minBytes] = [gepPackageName, gepPackageMinBytes[gepPackageName]];
+  const sources = await packageSources();
+  for (const [index, dir] of sources.entries()) {
+    if ((await sizeOf(resolve(dir, name))) >= minBytes) {
+      if (index === 0) return "pinned";
+      if (index === 1) return "bundle";
+      return "machine";
+    }
+  }
+  return "none";
+}
+
+/** Kích thước file, null nếu không có. */
+const sizeOf = (path) => stat(path).then((info) => info.size, () => null);
+
+// Stub máy chủ trả về khi app chưa được cấp quyền: GEP ~21 KB, utility ~976 KB. Gói thật lớn hơn nhiều.
+export const gepPackageName = "hhideknibngookbhmhalphpipjeogcfefhobblkk.owepk";
+export const gepPackageMinBytes = {
+  "hhideknibngookbhmhalphpipjeogcfefhobblkk.owepk": 5 * 1024 * 1024,
+  "jopghajpapbfooofklncedoalpgiaglgjaokpkon.owepk": 1536 * 1024,
+};
+
+/**
+ * Đặt lại gói GEP/utility thật vào thư mục packages trước khi chạy Client, rồi khoá chỉ-đọc.
+ * Từ 12/2026 máy chủ Overwolf trả version 0.0.0 cho cả Client chính thức: owpm tải stub và ghi đè gói thật,
+ * Client mất dữ liệu trận. Không có gói thật trên máy thì trả mảng rỗng (không bịa, không tải hộ).
+ */
+// uid Overwolf của Spectra Client (băm từ tên gói + tác giả); Client chính thức luôn ghi gói vào thư mục này.
+const spectraUid = "jcacblpeeihigcapdplhdcfibgoijbigjigabdad";
+
+/**
+ * Đặt lại gói GEP/utility thật vào thư mục packages trước khi chạy Client, rồi khoá chỉ-đọc.
+ * Từ 12/2026 máy chủ Overwolf trả version 0.0.0 cho cả Client chính thức: owpm tải stub và ghi đè gói thật,
+ * Client mất dữ liệu trận. Không có gói thật trên máy thì trả mảng rỗng (không bịa, không tải hộ).
+ */
+export async function ensureGepPackages(log = () => {}) {
+  const sources = await packageSources();
+  // Thư mục gói của profile riêng (local/spectra/ow-electron/<uid>/packages) chưa tồn tại trên máy mới:
+  // tạo sẵn để gói thật được đặt vào TRƯỚC lần chạy Client đầu tiên, thay vì để owpm tải stub 0.0.0.
+  const profilePackages = resolve(localRoot, "spectra/ow-electron", spectraUid, "packages");
+  await mkdir(profilePackages, { recursive: true });
+  const targets = [
+    profilePackages,
+    ...(await owPackagesRoot(resolve(localRoot, "spectra/ow-electron"))),
+    // Bản Spectra đã cài chạy profile mặc định vẫn dùng chung cache gói này.
+    ...(process.env.APPDATA ? [resolve(process.env.APPDATA, "ow-electron", spectraUid, "packages")] : []),
+  ];
+  const restored = [];
+  for (const target of [...new Set(targets)]) {
+    if (target !== profilePackages && !(await exists(target))) continue;
+    for (const [name, minBytes] of Object.entries(gepPackageMinBytes)) {
+      const dest = resolve(target, name);
+      const current = await sizeOf(dest);
+      if (current !== null && current >= minBytes) {
+        // Gói thật đã có: khoá lại để owpm không ghi đè bằng stub ở lần chạy sau.
+        await chmod(dest, 0o444).catch(() => {});
+        continue;
+      }
+      let source = null;
+      for (const dir of sources) {
+        const candidate = resolve(dir, name);
+        if ((await sizeOf(candidate)) >= minBytes) {
+          source = candidate;
+          break;
+        }
+      }
+      if (!source) {
+        log(
+          `thiếu gói thật ${name} (chỉ có stub); chép từ máy đã tải đúng vào local/spectra/packages hoặc gep-packages/`,
+        );
+        continue;
+      }
+      try {
+        await chmod(dest, 0o666).catch(() => {});
+        await copyFile(source, dest);
+        await chmod(dest, 0o444);
+        restored.push({ name, from: source });
+      } catch (error) {
+        log(`không khôi phục được ${name}: ${error.code ?? error.message}`);
+      }
+    }
+  }
+  return restored;
+}
+
+/**
+ * Trạng thái gói GEP trong kho của Client: 'real' | 'stub' | 'missing'. Chỉ đọc, không sửa gì.
+ */
+export async function gepPackageState() {
+  const name = "hhideknibngookbhmhalphpipjeogcfefhobblkk.owepk";
+  const roots = [
+    ...(await owPackagesRoot(resolve(localRoot, "spectra/ow-electron"))),
+    ...(process.env.APPDATA ? [resolve(process.env.APPDATA, "ow-electron", spectraUid, "packages")] : []),
+  ];
+  for (const target of roots) {
+    const size = await sizeOf(resolve(target, name));
+    if (size === null) continue;
+    return size >= gepPackageMinBytes[name] ? "real" : "stub";
+  }
+  return "missing";
 }
 
 const sha256File = async (path) => {
@@ -326,6 +494,8 @@ export async function startOfficial({
   if (!(await exists(exe)))
     throw new Error("Chưa có Spectra Client chính thức (chạy npm run valorant:setup)");
   await mkdir(profile, { recursive: true });
+  // Gói GEP thật có thể đã bị owpm ghi đè bằng stub 0.0.0: đặt lại trước khi Client khởi động.
+  await ensureGepPackages((message) => console.error(`[gep] ${message}`));
   await reapOrphans(profile);
   await pause(500);
   await rm(resolve(profile, "DevToolsActivePort"), { force: true });
@@ -448,17 +618,30 @@ export async function startOfficial({
     if (auxiliary) {
       // Chế độ aux không dùng form observer: gọi thẳng IPC qua preload.
       // Client chỉ có MATCH_ID sau khi GEP thấy trận, nên phải lặp: gọi sớm trả "No Match ID".
+      // Player thường bật app từ lúc ở sảnh và có thể chờ rất lâu (hàng đợi, chọn đặc vụ), rồi đánh
+      // nhiều trận liên tiếp: vòng lặp chạy nền tới khi dừng, cứ chưa "Connected" là đăng nhập lại.
+      // Không chặn startOfficial để UI báo "chờ vào trận" ngay thay vì kẹt ở "đang mở".
       state = "aux-waiting";
-      const auxScript = `window.electronAPI.processAuxInputs(${JSON.stringify(ingest)}, ${JSON.stringify(auxName)})`;
-      const deadline = Date.now() + 10 * 60 * 1000;
-      while (Date.now() < deadline && !/Connected/.test(title)) {
-        try {
-          await cdp.eval(auxScript);
-        } catch {}
-        for (let i = 0; i < 20 && !/Connected/.test(title); i++) await pause(500);
-      }
-      state = /Connected/.test(title) ? "connected" : "connect-unconfirmed";
       onState({ state, title });
+      const auxScript = `window.electronAPI.processAuxInputs(${JSON.stringify(ingest)}, ${JSON.stringify(auxName)})`;
+      const alive = () => !stopped && child.exitCode === null && child.signalCode === null;
+      void (async () => {
+        while (alive()) {
+          if (!/Connected/.test(title)) {
+            try {
+              await cdp.eval(auxScript);
+            } catch {}
+          }
+          for (let i = 0; i < 20 && alive(); i++) {
+            const next = /Connected/.test(title) ? "connected" : "aux-waiting";
+            if (next !== state) {
+              state = next;
+              onState({ state, title });
+            }
+            await pause(500);
+          }
+        }
+      })();
     } else {
       // GEP ready: tiêu đề cửa sổ có "Ready" (Client tự báo khi gói GEP của Overwolf sẵn sàng).
       for (let i = 0; i < 200 && !/Ready/.test(title); i++) await pause(300);

@@ -189,12 +189,174 @@ Bổ sung: theme mặc định (màu, độ mờ, font, ảnh nền và nhà tà
   `player/agent.mjs` phân giải code, chạy Client ngầm ở chế độ auxiliary và đọc trạng thái qua named pipe
   của tap (`client/tap/reader.mjs`) để tự lấy Riot ID của chính máy đó. Bản CLI không UI:
   `npm run valorant:player:cli -- <CODE>` (`player/join.mjs`).
+- **Gói player phát hành riêng:** `npm run valorant:player:pack` (`scripts/dev/pack-valorant-player.mjs`)
+  dò import từ `player/app.mjs`, chép đúng các module cần + UI tĩnh + `client/release.json` + `tap.cjs`,
+  kèm `node_modules/ws` và `7za.exe` win x64 → `dist/valorant-player/` và zip ~0,6 MB. File
+  `player-bundle.json` ở gốc gói khiến `runtime/config.mjs` coi gốc gói là workspace/moduleRoot, nên
+  `local/` (Spectra Client, profile) nằm trong thư mục giải nén. Player cần Node.js 20+;
+  `Start Player.cmd` kiểm tra Node rồi chạy `player/app.mjs`. Spectra Client không đóng kèm, vẫn tải lần
+  đầu và kiểm SHA256. Gặp import gói npm mới chưa khai báo, script dừng với lỗi.
 - **Cam:** qua vdo.ninja (bên thứ ba, WebRTC). Trong Cấu hình trận → "Player cam": đặt room id và danh
   sách Tên#Tag; Studio gửi `playercams` (identifier + enabledPlayers) qua config_update, overlay kéo
   cam `vdo.ninja/?room=<id>&view=<Tên>_H_<Tag>`. UI player dựng link đẩy `?room=<id>&push=<Tên>_H_<Tag>`
   bằng đúng quy tắc đó (`player/cam.mjs` giữ đồng bộ với `shared/valorant-remote.ts` — trim hai phần vì
   GEP trả `Seotoww #2013` còn roster dựng `Seotoww_H_2013`). Media không đi qua host nên host chạy
   local vẫn hoạt động.
+
+
+## Đường build "chạy được" (đo 10/12/2026)
+
+GEP chỉ nạp khi bản chạy qua xác thực của Overwolf. Có đúng hai đường, cả hai đều cần tài khoản
+Overwolf Developer Console (app idea phải được duyệt):
+
+```powershell
+# A. Dev mode: không đóng gói, không ký — nhanh nhất để có dữ liệu thật
+#    cần OW_CLI_EMAIL + OW_CLI_API_KEY (Profile > API Keys)
+npm run valorant:collector:owdev
+
+# B. Bản phát hành: Overwolf ký integrity, bạn ký exe bằng chứng chỉ của mình
+#    cần thêm OW_BUILD_KEY (Release management > App Keys)
+npm run valorant:collector:owbuild
+```
+
+Có thể để credentials trong `collector/hosts/valospectra-collector/local/overwolf.env`
+(`OW_CLI_EMAIL=…`, `OW_CLI_API_KEY=…`); `runtime/launch.mjs` và `scripts/owdev.mjs` đọc file này, không ghi
+giá trị ra log.
+
+Số đo xác nhận cổng nằm ở phía Overwolf, không phải mã:
+
+| Gọi | Kết quả |
+| --- | --- |
+| `POST https://console-be.overwolf.com/sign/electron` không auth | `403 {"message":"Forbidden resource"}` |
+| Cùng endpoint với key giả | `403 Forbidden resource` |
+| `npm run owdev` với credentials giả | owpm: `Dev credentials rejected (401)` → `Dev credentials invalid` |
+| `npm run owbuild` khi thiếu biến | dừng ở bước kiểm credentials, thoát mã 2, không tạo bản build giả |
+
+`@overwolf/ow-electron-builder` gọi hai API ký của Overwolf: `/sign/electron` (trả `package.json` đã ký có
+`overwolf.uid`, `_metadata.json`, `integrityDllUrl`) và `/sign/asar` (token asar-integrity nhúng thành resource
+`OWEINTEGRITY`). Auth là header `Authorization: Key <OW_CLI_EMAIL>:<OW_CLI_API_KEY>` + `x-ow-app-key: <OW_BUILD_KEY>`.
+
+Vì vậy "build lại Spectra" cũng không thoát được cổng: PR ValoSpectra/Spectra-Client#30 chỉ nâng lên
+ow-electron 44 ("prepare for code signing"), vẫn phải có 3 giá trị trên. Bản build nào cũng vậy.
+
+## Sự cố GEP 0.0.0 (10/12/2026)
+
+Từ 10/12/2026, máy chủ Overwolf trả cho Spectra Client 0.3.4 (ow-electron 37.10.3) gói `gep` và `utility`
+bản `0.0.0` (gói rỗng 21 KB, không có `game-detected`) thay cho 316.1.3. Hệ quả: Client không nhận ra Valorant,
+không có tên player/match id, chế độ player kẹt ở "No Match ID" và observer của host cũng không có dữ liệu.
+Bản Spectra Client cài chính thức bị y hệt. Overwolf yêu cầu build đã ký số để nạp gói từ ow-electron 39.8.10;
+PR ValoSpectra/Spectra-Client#30 (nâng ow-electron 44, "prepare for code signing") là hướng sửa phía upstream.
+
+### Cách đang dùng: khôi phục gói đã tải đúng và khoá chỉ-đọc (đo 10/12/2026)
+
+Gói 316.1.3 thật vẫn còn trong cache của máy (`%APPDATA%/ow-electron/<uid>/packages`, 20.488.698 byte,
+ngày 24/10). owpm ghi đè nó mỗi lần chạy vì remote trả 0.0.0. `ensureGepPackages()` trong `client/official.mjs`
+chép lại gói thật từ `local/spectra/packages` (hoặc cache `%APPDATA%`) rồi `chmod 0444` trước khi spawn Client,
+nên bản ghi tải về bị `EPERM` và gói thật không bị thay.
+
+Đo sau khi khôi phục, chạy `npm run start:valorant`:
+
+- `logs/gep/gep.log`: `--------------------------316.1.3---------------------------`,
+  `gep native plugin initialized`, `success 21640,[ 'match_info', 'me', 'game_info' ]`.
+- `logs/main.log`: `Authentication successful!`, `Match started, storing match secret in storage`.
+- `GET 127.0.0.1:5311/status`: `matchesRunning:1, observersConnected:1`.
+- Client socket.io (cổng output 5320) nhận `logon_success` và một frame `match_data`
+  (`roundPhase:"LOBBY"`, `isRunning:false` khi chưa mở game) — đúng contract `ValorantSpectraSource` của Studio.
+
+Điểm chưa hoàn hảo, đã đo: tiêu đề Client hiện `GEP: 0.0.0` vì owpm không đọc được version từ bản ghi
+bị khoá, dù GEP đang chạy 316.1.3 và feature được chấp nhận. Máy chưa từng tải gói thật thì
+`npm run valorant:gep` báo `stub`/`missing` — module không tải hộ, không bịa gói.
+
+Rủi ro phải nói rõ: đây là vá cục bộ cho thay đổi phân phối phía Overwolf, không phải đường được hỗ
+trợ. Khi Spectra ra bản mới đã ký, cập nhật `client/release.json` (url, size, sha256, executableSha256)
+và bỏ bước khôi phục.
+
+### Bản player kèm gói GEP (đo 10/12/2026)
+
+Máy player chưa từng tải được gói thật thì không thể đọc Valorant, nên `npm run valorant:player:pack`
+kèm luôn `gep-packages/` (2 file `.owepk`, 21,5 MB; bỏ kèm bằng
+`node scripts/dev/pack-valorant-player.mjs --no-gep`). `ensureGepPackages()` tạo sẵn
+`local/spectra/ow-electron/<uid>/packages` và chép gói thật vào **trước** lần chạy Client đầu tiên
+(rồi khoá 0444), thay vì để owpm tải stub.
+
+Đo trên thư mục giải nén mới (không có `local/`), chép sẵn Client 0.3.4 để khỏi tải lại:
+
+- owpm: `resolved package gep using User app data package discoverer from …\packages\hhide….owepk`,
+  sau đó vẫn thử tải remote `0.0.0` (21.069 byte) và `EPERM … rename` → không ghi đè được.
+- owpm: `running 'gep','316.1.3'`; `logs/gep/gep.log`: `----316.1.3----`,
+  `gep native plugin initialized`, `success 21640,[ 'match_info', 'me', 'game_info' ]`.
+- `gepPackageState()` = `real`; tiêu đề Client vẫn `GEP: 0.0.0` (nhãn remote, đã biết).
+
+Vì nhãn `0.0.0` không có nghĩa là GEP hỏng, `gepVersion()` (main.log) không còn được dùng để kết luận.
+Thêm `gepRuntimeVersion()` đọc `logs/gep/gep.log` để biết bản thật đang chạy; `doctor` in
+`gepRuntimeVersion` + `gepPackageSource` (`pinned|bundle|machine|none`). Player chỉ báo lỗi khi gep.log
+không có bản thật (thiếu gói) — không báo sai khi gói đang chạy 316.1.3.
+
+Luồng code 5 ký tự đo lại 10/12/2026: `npm run valorant:code` → code `FQKR3`, `player/app.mjs --code
+FQKR3` phân giải ra `https://…trycloudflare.com`, socket.io handshake qua tunnel tới ingest 5310 trả
+`0{"sid":…}`. Gói player chỉ gửi riêng cho người chơi (chứa binary Overwolf), không phát hành công khai.
+
+## Bản chuẩn ow-electron 44 của collector (10/12/2026)
+
+
+Thay vì chờ upstream, collector native được dựng lại trong repo tại
+`collector/hosts/valospectra-collector`: app ow-electron 44.11.3 (electron 44.11.3), entry `app/main.js` sau `tsc`,
+`overwolf.packages = ["gep"]`, xin feature `match_info`, `me`, `game_info`, `kill`, `death`, `gep_internal`.
+App không cửa sổ, profile riêng, đọc GEP rồi đẩy `obs_logon`/`obs_data` lên ingest; cổng lệnh loopback có token
+giữ nguyên bộ lệnh phím nóng. `productName` + `author.name` giữ danh tính cũ nên UID Overwolf vẫn là
+`ofmfejpggnbkkifikjahkmkgendoajoihppidomd` (quan sát từ `OVERWOLF_APP_UID` khi chạy thật).
+
+Đã đo trên máy 10/12/2026: `npm install --ignore-scripts` → `install:ow` tải runtime → `tsc` sạch → `node --test`
+5 ca đạt; tiến trình chạy dưới electron 44.11.3, cổng `/status` trả JSON, `gep-status.json` được ghi; bản đóng gói
+`dist/RiotOverlayValorantCollector` chạy được. GEP **chưa** sẵn sàng. Cổng chặn của runtime 44 là bước xác minh
+build, không phải UID và không phải lỗi mã:
+
+- Chạy dev: owpm 5.0.23 log `[SECURITY] Dev mode missing credentials` → `Dev credentials invalid` →
+  `Package cache cleared for blocked app` → `package manager stopped by renderer - invalid verification`.
+- Chạy bản đóng gói: `OWE:  not found at …\integrity.dll` → `[owpm] [SECURITY] validation blocked.
+  missing integrity data`. Chuỗi trong `electron.exe` cho thấy yêu cầu: `OWEINTEGRITY` resource có `appUid` +
+  `jwtPublicToken`, `OWECERT`, và `OWE: integrity is not signed by Overwolf Ltd` /
+  `OWE: integrity certificate is self-signed - blocked`. Tức `integrity.dll` phải do Overwolf Ltd ký — chỉ
+  pipeline build của họ sinh được; chứng chỉ Authenticode của mình không thay thế.
+
+`doctor` báo đúng hai dòng `blocked  integrity build` và `blocked  gói GEP` (mã thoát 2) thay vì đoán.
+
+## Thử dùng app ID của Overwolf (10/12/2026)
+
+Giả thuyết "dùng app ID của Overwolf là qua cổng" đã được đo và bác bỏ. UID sinh từ
+`<productName/name + author.name>`; app thử với `spectra-client` + `Purple Shark UG (haftungsbeschränkt)`
+cho đúng UID của Spectra `jcacblpeeihigcapdplhdcfibgoijbigjigabdad`, nên việc đổi danh tính làm được. Kết quả
+khi đổi rồi chạy:
+
+| Thử | Kết quả |
+| --- | --- |
+| Collector 44 dev + UID Spectra | `appUid` = `jcacbl…`, owpm vẫn `Dev mode missing credentials` |
+| Collector 44 đóng gói + UID Spectra | `OWE:  not found at …\integrity.dll` → `validation blocked` |
+| Collector + ow-electron 37.10.3 + UID Spectra | tải `…/0/0.0.0/gep.owepk`, `version: "0.0.0"`, `stub: true` |
+| Chính `Spectra Client.exe` 0.3.4 hôm nay | `logs/main.log`: `GEP version 0.0.0 ready!` |
+
+Bản chính chủ với đúng app ID của họ cũng chỉ nhận gói rỗng, nên app ID không phải cổng chặn. Collector giữ
+danh tính riêng của repo (`ofmfejpggnbkkifikjahkmkgendoajoihppidomd`); không mượn UID của Spectra.
+
+Về chữ ký: `scripts/cert-check.mjs` đo bản phát hành Spectra Client 0.3.4 trên máy này là `NotSigned`, thư mục
+phát hành không có `.pfx/.p12/.snk`. Không có chứng chỉ + khoá riêng của Spectra thì không ký lại được danh tính
+đó; `scripts/sign.mjs` ký bản đóng gói bằng chứng chỉ của bạn (PFX hoặc thumbprint) rồi `verify /pa`, verify không
+đạt thì thoát khác 0. Đã chạy thử toàn tuyến với một chứng chỉ tự ký: `signtool sign` + timestamp đạt,
+`verify /pa` báo chuỗi chứng chỉ không tin cậy — đúng như mong đợi, không có kết quả giả.
+
+Chưa có telemetry trận thật, chưa kiểm frame nào; con số "chạy được" ở trên chỉ là tiến trình + trạng thái.
+Muốn có dữ liệu thật qua GEP phải đăng ký app trong Overwolf developer console và để build đi qua pipeline xác
+minh của họ (integrity + credentials); nếu không, phải đổi nguồn dữ liệu Valorant.
+
+Chọn collector bằng `collectorMode` trong `collector/hosts/valorant-collector/local/module.json`: `official`
+(mặc định, Spectra Client 0.3.4 chạy ngầm) hoặc `native` (collector ở trên). `setup.mjs` bỏ bước tải Client khi
+chọn `native`; `server/valorant-module.ts` đọc bí mật trận từ profile tương ứng; UI Tổng quan có gợi ý riêng cho
+`native-not-built`, `native-gep-stub`, `native-no-gep`, `native-failed`.
+
+Build: `npm run valorant:collector:build`. Test: `npm run valorant:collector:test`. Chẩn đoán:
+`npm run valorant:collector:doctor -- <profileDir>`. Đóng gói: `npm run valorant:collector:pack`. Ký số:
+`npm run valorant:collector:sign -- --pfx <file> --password <pw>` (hoặc `--thumbprint <sha1>`); đo chữ ký bản
+phát hành Spectra: `npm run valorant:collector:cert`.
 
 ## Overlay nạp cấu hình khi chưa có trận (23/10/2026)
 

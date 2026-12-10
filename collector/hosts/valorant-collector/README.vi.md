@@ -76,7 +76,13 @@ thể tra địa chỉ tunnel và mã camera.
 
 ## Setup player
 
-Player cần được host gửi code 5 ký tự. Trên máy player, tại thư mục repository:
+Player cần được host gửi code 5 ký tự.
+
+**Cách nhẹ nhất (không cần repo):** host chạy `npm run valorant:player:pack`, gửi file
+`dist/riot-overlay-valorant-player-<commit>.zip` (~0,6 MB) cho player. Player chỉ cần Windows x64 +
+Node.js 20+, giải nén rồi nháy đúp `Start Player.cmd` (hướng dẫn kèm trong `HUONG-DAN.txt`).
+
+Hoặc trên máy player có repository:
 
 ```powershell
 npm ci
@@ -106,6 +112,30 @@ npm run valorant:player:cli -- K7M2P
 ```
 
 Bản CLI dùng cho kiểm tra kết nối; UI player là cách dùng camera được hỗ trợ.
+
+## Gói GEP 0.0.0 (đo 10/12/2026)
+
+Từ cuối tháng 10/2026, máy chủ Overwolf trả `0.0.0` cho cả Spectra Client chính thức
+0.3.4: owpm tải stub ~21 KB và ghi đè gói GEP 316.1.3 thật đã nằm trong cache, nên
+Client báo `GEP version 0.0.0 ready!` và không nhận trận. Đo được cùng lúc:
+
+- Client cài sẵn (13/10) vẫn nhận `316.1.3` ngày 24/10, hôm nay nhận `0.0.0`;
+- owpm log: `resolving package [gep] remotely [0.0.0] [0.0.0] https://electrondl.overwolf.com/0/0.0.0/gep.owepk`;
+- nạp lại đúng gói 316.1.3 đã tải trước đó thì GEP chạy `gep native plugin initialized`,
+  `success 21640,[ 'match_info', 'me', 'game_info' ]` và Client `Authentication successful!`.
+
+Module tự khôi phục gói thật trước mỗi lần chạy Client và khoá chỉ-đọc để owpm không
+ghi đè. Gói nguồn nằm ở `local/spectra/packages` (chép từ máy đã tải đúng); máy khác
+không có gói thật thì lệnh `gep` báo `stub` chứ không tự bịa gói.
+
+```powershell
+npm run valorant:gep      # trạng thái gói + khôi phục từ bản pin
+npm run valorant:doctor   # gepPackage: real|stub|missing, gepVersionInLog
+```
+
+Tiêu đề Client vẫn hiện `GEP: 0.0.0` vì owpm không đọc được version từ bản ghi bị
+khoá, nhưng log GEP và danh sách feature là 316.1.3. Đây là khác biệt đã đo, không
+phải suy đoán.
 
 ## Kiểm tra và dừng
 

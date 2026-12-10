@@ -58,17 +58,28 @@ export class ValorantModule {
       this.state = "running";
       {
         // Lệnh thủ công và cấu hình giữa trận đi qua một phiên observer thứ hai của Studio.
-        const official = await import(
-          pathToFileURL(resolve("collector/hosts/valorant-collector/client/official.mjs")).href
-        );
-        const { profile } = await official.officialPaths();
+        // Bí mật trận nằm ở profile của collector đang chạy: Client chính thức hoặc collector native.
+        const secretFile =
+          loaded.collectorMode === "native"
+            ? resolve(config.localRoot, "collector-native/state/match-secret.json")
+            : officialSecretFile(
+                (
+                  await (
+                    await import(
+                      pathToFileURL(
+                        resolve("collector/hosts/valorant-collector/client/official.mjs"),
+                      ).href
+                    )
+                  ).officialPaths()
+                ).profile,
+              );
         this.controllerInstance = new ValorantController({
           ingestPort: loaded.ports.ingest,
           extrasPort: loaded.ports.extras,
           groupCode: loaded.groupCode,
           key: await config.loadKey(configPath),
           observerName: "Riot Overlay Studio",
-          secretFile: officialSecretFile(profile),
+          secretFile,
           paths: this.options.paths,
           phase: this.options.phase,
           cameraRoom: this.options.cameraRoom,

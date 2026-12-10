@@ -1,0 +1,42 @@
+{
+  "name": "riot-overlay-valospectra-collector",
+  "productName": "Riot Overlay Valorant Collector",
+  "version": "0.2.0",
+  "author": {
+    "name": "Riot Overlay",
+    "url": "https://github.com/Seotow/riot-overlay"
+  },
+  "description": "Collector Valorant chuẩn của Riot Overlay: app ow-electron đọc Overwolf GEP và gửi lên backend Spectra. Không giao diện.",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "main": "./app/main.js",
+  "engines": {
+    "node": ">= 22.12.0"
+  },
+  "overwolf": {
+    "packages": ["gep"]
+  },
+  "scripts": {
+    "install:ow": "node node_modules/@overwolf/ow-electron/install.js",
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "start": "ow-electron .",
+    "pack": "node scripts/pack.mjs",
+    "owbuild": "node scripts/owbuild.mjs",
+    "owdev": "node scripts/owdev.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "cert-check": "node scripts/cert-check.mjs",
+    "sign": "node scripts/sign.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "socket.io-client": "4.8.1"
+  },
+  "devDependencies": {
+    "@overwolf/ow-electron": "44.11.3",
+    "@overwolf/ow-electron-builder": "26.18.2",
+    "@types/node": "22.19.9",
+    "electron": "44.11.3",
+    "typescript": "5.8.3"
+  }
+}

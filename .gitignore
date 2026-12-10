@@ -16,6 +16,11 @@ collector/hosts/valorant-collector/local/
 collector/archive/*
 !collector/archive/valorant-collector/
 collector/archive/valorant-collector/app/
+
+# Collector native ow-electron: bản build, profile/trạng thái cục bộ và config lần chạy
+collector/hosts/valospectra-collector/app/
+collector/hosts/valospectra-collector/local/
+collector/hosts/valospectra-collector/native-config.json
 collector/config/collector.env
 collector/evidence/
 collector/**/bin/

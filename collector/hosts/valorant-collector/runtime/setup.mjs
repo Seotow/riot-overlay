@@ -27,16 +27,27 @@ export async function setupSteps() {
   const config = await ensureConfig(defaultConfigPath);
   const backend = resolve(moduleRoot, 'backend');
   const overlay = resolve(moduleRoot, 'frontend-val26');
+  const nativeCollector = resolve(moduleRoot, '../valospectra-collector');
   const ci = (cwd, label) => ({ label, done: () => exists(resolve(cwd, 'node_modules')), run: log => run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd, log) });
-  return [
+  const steps = [
     { label: 'Cấu hình và key local', done: () => exists(defaultConfigPath), run: async () => { await ensureConfig(defaultConfigPath); } },
     { ...ci(backend, 'Backend Spectra: cài dependency') },
     { label: 'Backend Spectra: build', done: () => exists(resolve(backend, 'dist/index.js')), run: log => run('npm', ['run', 'build'], backend, log) },
     { ...ci(overlay, 'Overlay VAL26: cài dependency') },
     { label: 'Overlay VAL26: build', done: () => exists(resolve(overlay, 'dist/spectra-frontend/browser/index.html')), run: log => run('npm', ['run', 'build'], overlay, log) },
-    // Spectra Client chính thức: tải một lần nếu máy chưa có (kiểm SHA256 đã pin trong collector/hosts/valorant-collector/client/release.json).
-    { label: 'Spectra Client chính thức: tải một lần (SHA256 đã pin)', done: async () => exists((await officialPaths()).exe), run: log => acquireOfficial(config, log) },
   ];
+  if (config.collectorMode === 'native') {
+    // Collector native của repo: ow-electron 44 + tsc, không cần tải Client chính thức.
+    steps.push(
+      { label: 'Collector native: cài dependency', done: () => exists(resolve(nativeCollector, 'node_modules')), run: log => run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], nativeCollector, log) },
+      { label: 'Collector native: tải runtime ow-electron 44', done: () => exists(resolve(nativeCollector, 'node_modules/@overwolf/ow-electron/dist/electron.exe')), run: log => run('npm', ['run', 'install:ow'], nativeCollector, log) },
+      { label: 'Collector native: build', done: () => exists(resolve(nativeCollector, 'app/main.js')), run: log => run('npm', ['run', 'build'], nativeCollector, log) },
+    );
+  } else {
+    // Spectra Client chính thức: tải một lần nếu máy chưa có (kiểm SHA256 đã pin trong collector/hosts/valorant-collector/client/release.json).
+    steps.push({ label: 'Spectra Client chính thức: tải một lần (SHA256 đã pin)', done: async () => exists((await officialPaths()).exe), run: log => acquireOfficial(config, log) });
+  }
+  return steps;
 }
 
 /** Chạy các bước còn thiếu; onStep(label) báo bước đang làm. Trả về số bước đã chạy. */

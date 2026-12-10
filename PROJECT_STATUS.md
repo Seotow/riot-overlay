@@ -135,3 +135,90 @@ Code 5 ký tự tự phân giải + UI player (24/10/2026): URL quick tunnel đ�
 Camera tự kết nối sau khi nhập code (25/10/2026): player giờ chỉ làm **một** việc — điền code 5 ký tự; camera tự đẩy lên, không phải bấm "Bật camera". Nhân runtime (`player/agent.mjs`) suy ra trạng thái cam từ `room` (host công bố trong code) + Riot ID: tự bật khi đã có đủ, `camAuto` mặc định bật, tắt tay thì `camUserOff` giữ nguyên ý đó (không tự bật lại cho tới khi bật lại / chọn lại tự động), chế độ không tự động vẫn bật tay được (`camManual`). UI (`player/ui/app.js`) thêm checkbox "Tự kết nối camera khi đã biết Riot ID", thông báo đang chờ (thiếu room / thiếu Riot ID), xin quyền camera sớm ngay sau khi nhập code (rồi dừng track ngay) để lần đẩy thật không bị chặn giữa trận, và nhớ Riot ID trong `localStorage` (`riotovl.player.riotId`, gửi lên với `manual:false` để GEP còn ghi đè; người dùng tự sửa trong ô thì `manual:true`, GEP không ghi đè). `/api/cam` nhận `{on}` hoặc `{auto}`, `/api/riot-id` nhận `{value, manual}`. Đã kiểm: 9 test mới cho camera (`player-agent.test.mjs`, tổng `npm run test:valorant` **23/23 pass**) và một bài kiểm UI đầu-cuối với điểm hẹn giả (nhập code → nhập Riot ID → cam tự bật đúng `room`/`push=<Tên>_H_<Tag>`, bỏ tự động thì tắt, tắt tay thì không tự bật lại). Chưa kiểm: hình cam thật hiện trong overlay trên máy player thật, và trình duyệt có thể vẫn bắt một cú click trong khung vdo.ninja nhúng (giới hạn gesture/iframe của trình duyệt).
 
 Player cam tự điền từ roster (25/10/2026): host không còn phải nhập tay `Tên#Tag` vào Cấu hình trận → Player cam. Backend fork nhớ `playerId` khi player auxiliary đăng nhập (`aux_logon`, hoặc muộn hơn từ `AUX_SCOREBOARD`), khớp với roster của trận (`Team.getPlayerFullNameById`) rồi tự thêm Riot ID `Tên#Tagline` vào `playercamsInfo.enabledPlayers` (chỉ khi host đã đặt room id) và tăng `eventNumber` để overlay nhận cập nhật; nếu roster tới sau thì khớp lại ở mỗi frame (`Match.syncAuxPlayercams`). Ngắt kết nối chỉ gỡ đúng mục do máy chủ tự thêm, giữ mục host nhập tay; `config_update`/dịch vụ playercam cập nhật giữa trận không làm mất mục tự thêm (`reapplyAutoPlayercams`). Đã kiểm: 6 test mới ở `tests/backend-playercam.test.ts` (tsx nạp thẳng mã backend; `test:valorant` nay chạy cả `.mjs` lẫn `.ts` — **29/29 pass**) và `npm --prefix backend run build` sạch. Chưa kiểm LIVE: chưa vào custom game thật nên chưa thấy overlay tự hiện cam từ danh sách tự thêm.
+
+## Collector Valorant bản chuẩn (10/12/2026)
+
+Spectra Client 0.3.4 pin sẵn chạy ow-electron 37.10.3 nên Overwolf đã trả gói GEP rỗng 0.0.0; upstream chưa
+phát hành bản mới (release mới nhất vẫn là v0.3.4, 03/04/2026). Đã dựng collector native trong repo tại
+`collector/hosts/valospectra-collector`: ow-electron 44.11.3, TypeScript, `overwolf.packages = ["gep"]`,
+feature `match_info/me/game_info/kill/death/gep_internal`, không cửa sổ, profile riêng, gửi ingest như bản cũ.
+Đóng gói được thành `dist/RiotOverlayValorantCollector/RiotOverlayValorantCollector.exe`.
+
+Đã kiểm chứng: `tsc` sạch, 5 ca `node --test` đạt, tiến trình chạy dưới electron 44.11.3, `/status` và
+`gep-status.json` hoạt động, bản đóng gói cũng chạy, UID Overwolf giữ nguyên. Chưa kiểm chứng: GEP chưa cấp gói.
+Cổng chặn của runtime 44 là xác minh build, không phải UID: bản dev log `Dev mode missing credentials` →
+`Dev credentials invalid` → `Package cache cleared for blocked app`; bản đóng gói log
+`OWE:  not found at …\integrity.dll` → `validation blocked. missing integrity data`. Runtime đòi `integrity.dll`
+do Overwolf Ltd ký (`OWEINTEGRITY` resource có `appUid` + `jwtPublicToken`) — chỉ pipeline build của họ sinh được.
+`doctor` báo `blocked  integrity build` + `blocked  gói GEP`, mã thoát 2.
+
+Đã thử và bác bỏ giả thuyết "dùng app ID của Overwolf là qua cổng" (10/12/2026): đổi danh tính sang
+`spectra-client` + `Purple Shark UG (haftungsbeschränkt)` cho đúng UID `jcacblpeeihigcapdplhdcfibgoijbigjigabdad`
+nhưng owpm vẫn chặn; chạy cùng UID đó trên ow-electron 37.10.3 (runtime của Spectra) chỉ nhận
+`…/0/0.0.0/gep.owepk` (`version: "0.0.0"`); chạy chính `Spectra Client.exe` 0.3.4 hôm nay cũng ghi
+`GEP version 0.0.0 ready!`. Bản chính chủ còn không lấy được dữ liệu, nên collector giữ danh tính riêng.
+
+Về chữ ký: `scripts/cert-check.mjs` đo bản phát hành Spectra Client 0.3.4 là `NotSigned`, thư mục phát hành
+không có `.pfx/.p12/.snk`. Không có chứng chỉ + khoá riêng của Spectra thì không ký lại được danh tính đó.
+`scripts/sign.mjs` ký bản đóng gói bằng chứng chỉ của mình (PFX/thumbprint) rồi `verify /pa`; đã chạy thử
+toàn tuyến với chứng chỉ tự ký: ký + timestamp đạt, verify báo chuỗi không tin cậy — đúng như mong đợi. Chữ ký
+Authenticode không thay được `integrity.dll` của Overwolf: hai lớp khác nhau.
+
+Chưa có frame trận thật, chưa có telemetry 10 người. Hai hướng còn lại: (1) đăng ký app trong Overwolf developer
+console và đề nghị họ cấp dev credentials/integrity cho build của repo, rồi đặt `collectorMode: native` trong
+`collector/hosts/valorant-collector/local/module.json` và kiểm bằng `npm run valorant:collector:doctor`;
+(2) đổi nguồn dữ liệu Valorant sang API cục bộ của game (không qua Overwolf) — chưa khảo sát, cần đo trước khi hứa.
+
+## Gỡ sự cố GEP 0.0.0 bằng gói đã tải đúng (10/12/2026)
+
+Nguyên nhân đã đo, không phải suy đoán: owpm của Spectra 0.3.4 hỏi máy chủ Overwolf và nhận
+`resolving package [gep] remotely [0.0.0] [0.0.0] https://electrondl.overwolf.com/0/0.0.0/gep.owepk`, rồi tải stub
+21 KB ghi đè gói 316.1.3 thật trong cache. Bản Spectra cài chính thức (13/10) trước đó nhận `316.1.3`, hôm nay
+nhận `0.0.0` — tức lỗi phía phân phối của Overwolf, không phải mã repo.
+
+Cách xử lý trong repo: trước khi spawn Client, `ensureGepPackages()` (`client/official.mjs`) chép lại gói thật
+từ `local/spectra/packages` (bản pin, 20.488.698 byte) hoặc từ cache `%APPDATA%/ow-electron/<uid>/packages`,
+rồi `chmod 0444` để owpm không ghi đè. Có thêm lệnh `npm run valorant:gep` để xem/khôi phục, và `doctor` báo
+`gepPackage: real|stub|missing` cùng `gepVersionInLog`.
+
+Đo sau khi khôi phục bằng `npm run start:valorant` (10/12/2026):
+
+- `logs/gep/gep.log`: `--------------------------316.1.3---------------------------`,
+  `gep native plugin initialized`, `success 21640,[ 'match_info', 'me', 'game_info' ]`.
+- `logs/main.log`: `Authentication successful!`, `Match started, storing match secret in storage`.
+- `GET 127.0.0.1:5311/status` → `{"matchesRunning":1,"observersConnected":1}`.
+- Socket.io cổng output 5320 (đúng contract `ValorantSpectraSource` của Studio): `logon_success` + 1 frame
+  `match_data` với `roundPhase:"LOBBY"`, `isRunning:false` (chưa mở game).
+- Tap trong main process Client gắn được: `[tap] {"installed":true,...}`.
+
+Chưa kiểm chứng: frame trong trận thật và đủ 10 người. Tiêu đề Client vẫn hiện `GEP: 0.0.0` vì owpm không đọc
+được version từ bản ghi bị khoá, trong khi GEP chạy 316.1.3 và feature đã được chấp nhận.
+
+Rủi ro phải nói rõ: đây là vá cục bộ cho thay đổi phân phối của Overwolf, không phải đường được hỗ trợ; máy
+chưa từng tải gói thật thì lệnh `gep` báo `stub`/`missing`. Khi Spectra ra bản đã ký, cập nhật
+`client/release.json` và bỏ bước khôi phục.
+
+## Bản player kèm GEP + code 5 ký tự (10/12/2026)
+
+Gói player `npm run valorant:player:pack` giờ nặng 21,65 MB thay vì 0,62 MB vì kèm `gep-packages/` (2 file
+`.owepk`, 21,5 MB). Lý do: máy player chưa từng tải được gói thật thì GEP 0.0.0 và không đọc được trận.
+`ensureGepPackages()` tạo sẵn `local/spectra/ow-electron/<uid>/packages` rồi chép gói thật vào trước lần chạy
+đầu, khoá 0444. Bỏ kèm bằng `node scripts/dev/pack-valorant-player.mjs --no-gep`.
+
+Đo trên bản giải nén mới (không có `local/`, chỉ chép sẵn Client 0.3.4 để khỏi tải):
+
+- owpm nhận gói từ `…\packages\hhide….owepk`, vẫn thử tải remote `0.0.0` (21.069 byte) và bị
+  `EPERM … rename` nên không ghi đè.
+- owpm `running 'gep','316.1.3'`; `gep.log`: `----316.1.3----`, `gep native plugin initialized`,
+  `success 21640,[ 'match_info', 'me', 'game_info' ]`. Tiêu đề Client vẫn `GEP: 0.0.0` (nhãn remote).
+- Thêm `gepRuntimeVersion()` (đọc `logs/gep/gep.log`) và `gepPackageSource`; player chỉ báo lỗi khi thật sự
+  thiếu gói, không báo sai khi GEP đang chạy 316.1.3.
+
+Luồng code 5 ký tự đo lại cùng ngày: `npm run valorant:code` in code `FQKR3` →
+`https://fabric-moments-controls-anonymous.trycloudflare.com`; `player/app.mjs --code FQKR3` phân giải đúng
+origin/group `RIOTLOCAL`/room cam `test`; socket.io handshake qua tunnel tới ingest 5310 trả `0{"sid":…}`.
+`npm run test:valorant` 29/29 đạt.
+
+Chưa kiểm chứng: chạy player trên máy thứ hai thật và frame trong trận đủ 10 người. Chạy player cùng máy với
+host thì UI player thấy frame của client host (hai bên dùng chung named pipe `\\.\pipe\riot-spectra-tap`) —
+chỉ là hiện tượng cùng máy, không xảy ra khi player ở máy khác.

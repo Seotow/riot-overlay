@@ -1,0 +1,11 @@
+{
+  "appId": "com.riotoverlay.valorantcollector",
+  "productName": "Riot Overlay Valorant Collector",
+  "asar": true,
+  "compression": "maximum",
+  "files": ["app/**/*", "package.json", "NOTICE.md", "LICENSE"],
+  "directories": { "output": "dist-ow" },
+  "electronLanguages": ["en-US"],
+  "win": { "target": ["dir"] },
+  "overwolf": { "requireSigning": true }
+}

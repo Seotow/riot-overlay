@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { access, mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { moduleRoot, loadKey, overlayDir } from './config.mjs';
+import { pathToFileURL } from 'node:url';
+import { moduleRoot, loadKey, overlayDir, workspace } from './config.mjs';
 import { createFrontend } from './frontend.mjs';
 import { officialPaths, officialMatch, startOfficial } from '../client/official.mjs';
 
@@ -30,6 +31,9 @@ export async function startModule({ config, configPath, servicesOnly = false, st
   let stopPromise;
   let backendState = 'starting';
   let official = null;
+  let native = null;
+  let nativeDetail = null;
+  let nativePoll = null;
   let collectorError = null;
   let collectorState = servicesOnly ? 'external-or-not-launched' : 'awaiting-executable';
   let fatalResolve;
@@ -38,6 +42,8 @@ export async function startModule({ config, configPath, servicesOnly = false, st
     if (stopPromise) return stopPromise;
     stopping = true;
     stopPromise = (async () => {
+    if (nativePoll) { clearInterval(nativePoll); nativePoll = null; }
+    if (native) await native.stop().catch(() => {});
     if (official) await official.stop().catch(() => {});
     if (frontend) await new Promise(ok => { frontend.close(ok); frontend.closeAllConnections(); });
     // No shell, process-name kill or global Docker commands. Only exact children owned here.
@@ -95,12 +101,16 @@ export async function startModule({ config, configPath, servicesOnly = false, st
       await pause(100);
     }
     backendState = 'ready';
-    const collectorDetail = async () => (official ? { official: official.status(), error: collectorError } : collectorError ? { error: collectorError } : null);
+    const collectorDetail = async () => {
+      if (native) return { native: nativeDetail ?? null, error: collectorError };
+      if (official) return { official: official.status(), error: collectorError };
+      return collectorError ? { error: collectorError } : null;
+    };
     const getStatus = async () => {
       let health = null;
       try { health = await backendHealth(config.ports.extras); } catch {}
       return { module: 'valorant', groupCode: config.groupCode, backend: health ? backendState : 'unavailable', frontend: stopping ? 'stopped' : 'ready',
-        collector: collectorState, collectorDetail: await collectorDetail(), observerConnected: (health?.observersConnected ?? 0) > 0, matchesRunning: health?.matchesRunning ?? 0,
+        collector: collectorState, collectorMode: config.collectorMode, collectorDetail: await collectorDetail(), observerConnected: (health?.observersConnected ?? 0) > 0, matchesRunning: health?.matchesRunning ?? 0,
         telemetry: 'not-yet-verified', ports: config.ports };
     };
     frontend = createFrontend({ config, browserDir, getStatus, assetsDir: resolve(dirname(configPath), 'assets') });
@@ -117,7 +127,50 @@ export async function startModule({ config, configPath, servicesOnly = false, st
         .then(started => { if (stopping) void started.stop(); else { official = started; collectorState = `official-${started.status().state}`; } })
         .catch(error => { collectorError = error.message; collectorState = 'official-failed'; onState(collectorState); });
     };
-    if (!servicesOnly) await launchOfficial();
+    // Collector native của repo (ow-electron 44): Studio điều khiển qua cổng lệnh loopback của app.
+    const launchNative = async () => {
+      const { nativePaths, launchNativeCollector } = await import(
+        pathToFileURL(resolve(workspace, 'collector/hosts/valospectra-collector/runtime/launch.mjs')).href
+      );
+      const paths = await nativePaths();
+      if (!paths.installed) { collectorState = 'native-not-built'; onState(collectorState); return; }
+      collectorState = 'native-starting';
+      try {
+        const started = await launchNativeCollector({
+          config,
+          authKey,
+          matchConfigFile: resolve(dirname(configPath), 'match-config.json'),
+          profileDir: resolve(dirname(configPath), 'collector-native'),
+          assetBase: `http://127.0.0.1:${config.ports.frontend}/uploads/`,
+        });
+        native = started;
+        collectorState = `native-${started.state}`;
+        nativePoll = setInterval(async () => {
+          if (stopping) return;
+          const detail = await started.status();
+          nativeDetail = detail;
+          if (detail.state === 'exited' || detail.state === 'failed') {
+            collectorState = 'native-failed';
+            collectorError = detail.detail ?? 'collector native đã thoát';
+          } else if (detail.state === 'running') {
+            // Ba cổng chặn GEP: gói rỗng 0.0.0 / feature bị từ chối / chưa thấy game.
+            collectorState = detail.gep?.stub ? 'native-gep-stub' : detail.gep?.ready ? 'native-running' : 'native-no-gep';
+            collectorError = detail.gep?.error ?? detail.ingest?.error ?? null;
+          }
+          onState(collectorState);
+        }, 2000);
+        nativePoll.unref?.();
+        onState(collectorState);
+      } catch (error) {
+        collectorError = error instanceof Error ? error.message : String(error);
+        collectorState = 'native-failed';
+        onState(collectorState);
+      }
+    };
+    if (!servicesOnly) {
+      if (config.collectorMode === 'native') await launchNative();
+      else await launchOfficial();
+    }
     onState('services-ready');
     return { stop, getStatus, fatal, pids: children.map(child => child.pid).filter(Boolean) };
   } catch (error) { await stop(); throw error; }

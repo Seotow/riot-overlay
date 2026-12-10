@@ -1,7 +1,7 @@
 // Nhân runtime của bản player: phân giải code → chạy Spectra Client ở chế độ auxiliary → theo dõi
 // tap (named pipe) để biết trạng thái kết nối, Riot ID của chính máy mình, và số frame aux đã gửi.
 // UI (ui.mjs) chỉ đọc state()/gọi join()/leave(); CLI (join.mjs) dùng cùng module này.
-import { acquireOfficial, startOfficial } from "../client/official.mjs";
+import { acquireOfficial, gepRuntimeVersion, gepVersion, startOfficial } from "../client/official.mjs";
 import { startTapReader } from "../client/tap/reader.mjs";
 import { camStreamId, playercamPushUrl, streamIdProblem } from "./cam.mjs";
 import { resolveJoin } from "./join-code.mjs";
@@ -32,6 +32,7 @@ export function createPlayerAgent({ log = () => {}, onUpdate = () => {}, resolve
     camOn: false,
     client: {
       tap: "starting",
+      gep: "",
       state: "idle",
       title: "",
       connected: false,
@@ -163,6 +164,34 @@ export function createPlayerAgent({ log = () => {}, onUpdate = () => {}, resolve
     if (k === "out" && c === "obs_data") state.counters.obs++;
   }
 
+  /**
+   * GEP nạp xong vài giây sau khi Client mở. Nhãn trong main.log luôn là "0.0.0" vì máy chủ Overwolf trả
+   * version rỗng từ 12/2026, nên chỉ báo lỗi khi gep.log KHÔNG có phiên bản thật (316.x): thiếu gói thật
+   * thì chờ vào trận là vô ích, báo rõ thay vì để người dùng tưởng còn đang chờ match id.
+   */
+  async function watchGep() {
+    for (let i = 0; i < 24 && state.phase !== "idle" && state.phase !== "error"; i++) {
+      const [label, runtime] = await Promise.all([gepVersion(), gepRuntimeVersion()]);
+      if (runtime) {
+        state.client.gep = runtime;
+        emit();
+        return;
+      }
+      if (label) {
+        state.client.gep = label;
+        if (state.phase !== "connected") {
+          state.phase = "error";
+          state.detail =
+            "Client nạp gói GEP rỗng (0.0.0) nên chưa đọc được Valorant. Máy cần gói GEP thật: giữ thư mục gep-packages/ của bản player (hoặc local/spectra/packages) rồi mở lại. Overwolf hiện trả bản rỗng cho cả Spectra Client chính thức.";
+          log(state.detail);
+        }
+        emit();
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, 2500));
+    }
+  }
+
   return {
     view,
     /** Đẩy một frame tap vào nhân (reader gọi; test cũng dùng để mô phỏng GEP/connector). */
@@ -244,13 +273,14 @@ export function createPlayerAgent({ log = () => {}, onUpdate = () => {}, resolve
               "Client đang chạy ngầm. Vào trận (chế độ bomb/custom) nó sẽ tự đăng nhập khi có match id.";
           }
           emit();
+          void watchGep();
           return runtime;
         } catch (error) {
           fail(error?.message || String(error));
           throw error;
         }
       })();
-      // Không await: startOfficial lặp đăng nhập tới 10 phút, UI cần phản hồi ngay. Tiến trình nền
+      // Không await: tải/mở Client có thể mất vài phút, UI cần phản hồi ngay. Tiến trình nền
       // tự cập nhật phase qua state.detail/emit khi tải, khi mở client và khi kết nối.
       runtimePromise.catch(() => {});
       return view();

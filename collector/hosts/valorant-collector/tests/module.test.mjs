@@ -171,7 +171,7 @@ test('fresh machine: config and key are created on demand, Spectra Client lives 
   try {
     await assert.rejects(loadConfig(path), /Chưa có cấu hình Valorant/);
     const created = await ensureConfig(path);
-    assert.deepEqual(Object.keys(created).sort(), ['groupCode', 'ports', 'schemaVersion']);
+    assert.deepEqual(Object.keys(created).sort(), ['collectorMode', 'groupCode', 'ports', 'schemaVersion']);
     assert.match(await readFile(resolve(fresh, 'sub', 'auth.key'), 'utf8'), /^[a-f0-9]{64}$/);
     const again = await ensureConfig(path);
     assert.deepEqual(again, created);

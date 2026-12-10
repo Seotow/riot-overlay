@@ -22,7 +22,15 @@ const collectorHint = (state: string | null) =>
       ? "Không điều khiển được Spectra Client chính thức; xem lỗi bên dưới."
       : state === "official-exited-1" || state?.startsWith("official-exited")
         ? "Spectra Client chính thức đã thoát; tắt rồi bật lại kết nối."
-        : null;
+        : state === "native-not-built"
+          ? "Collector native chưa build: chạy npm run valorant:collector:build."
+          : state === "native-gep-stub"
+            ? "Overwolf trả gói GEP rỗng 0.0.0: đăng ký UID app với Overwolf và ký số build (xem README collector)."
+            : state === "native-no-gep"
+              ? "Collector native chưa nhận feature GEP của Valorant; xem chi tiết bên dưới."
+              : state === "native-failed"
+                ? "Collector native đã thoát hoặc lỗi; xem chi tiết bên dưới."
+                : null;
 const sourceText = {
   offline: "Chưa kết nối",
   connecting: "Đang kết nối",

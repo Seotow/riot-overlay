@@ -31,7 +31,7 @@ try {
 } catch (error) {
   if (error?.code === "EADDRINUSE") {
     console.error(
-      `[player] Cổng ${process.env.RIOT_OVERLAY_PLAYER_PORT || 5398} đang bị chiếm. Đóng tiến trình cũ hoặc đổi cổng: RIOT_OVERLAY_PLAYER_PORT=5397 npm run valorant:player`,
+      `[player] Cổng ${process.env.RIOT_OVERLAY_PLAYER_PORT || 5398} đang bị chiếm (có thể bản player cũ còn chạy). Đóng cửa sổ cũ, hoặc đổi cổng bằng biến môi trường RIOT_OVERLAY_PLAYER_PORT.`,
     );
   } else {
     console.error(`[player] Không mở được UI: ${error?.message || error}`);
