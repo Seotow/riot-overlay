@@ -223,3 +223,24 @@ origin/group `RIOTLOCAL`/room cam `test`; socket.io handshake qua tunnel tới i
 Chưa kiểm chứng: chạy player trên máy thứ hai thật và frame trong trận đủ 10 người. Chạy player cùng máy với
 host thì UI player thấy frame của client host (hai bên dùng chung named pipe `\\.\pipe\riot-spectra-tap`) —
 chỉ là hiện tượng cùng máy, không xảy ra khi player ở máy khác.
+
+## Player nối host qua code thật (12/12/2026)
+
+Máy này chuyển sang chạy **bản player** (`D:\Workspace\RiotAPI\valorant-player`, giải nén từ
+`build/riot-overlay-valorant-player-a87228b.zip`); host stack trên máy đã tắt. Host do người dùng bật ở máy
+khác phát code `WBYPW`. Đo được:
+
+- `resolveJoin("wbypw")` → `https://undertaken-newspaper-newly-experience.trycloudflare.com`, group
+  `RIOTLOCAL`, `camRoom` rỗng (host chưa đặt room vdo.ninja nên UI player báo chờ room, không phải lỗi player).
+- `POST 127.0.0.1:5398/api/join {"code":"WBYPW"}` → 200; trạng thái `downloading` → `waiting`.
+- Lần đầu player tải Client 0.3.4: file `.part` đứng 0 byte vài phút rồi hoàn tất
+  `spectra-client-0.3.4-x64.nsis.7z` đúng 90.947.888 byte (khớp `client/release.json`); đừng kết luận treo
+  khi `.part` còn 0 byte.
+- Trạng thái cuối: `gep: 316.1.3`, tap `ready:true`, `client.state: aux-waiting`, ingest
+  `https://undertaken-…trycloudflare.com:443`, `counters.aux: 0`.
+- Tunnel host còn sống: `GET <origin>/socket.io/?EIO=4&transport=polling` → 200
+  `0{"sid":"rngN_3amf-JBMxKCAAAE","upgrades":["websocket"]…}`.
+
+Chưa kiểm chứng: frame trong trận và đủ 10 người (vì `aux-waiting` chỉ đăng nhập khi có `matchId` từ GEP,
+tức phải vào custom/bomb). Muốn xác nhận phải mở VALORANT trên máy player, vào trận, rồi đọc `gep.log`
+(`Valorant plugin loaded`) và `/status` phía host.
