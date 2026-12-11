@@ -2,7 +2,8 @@
 //
 //   npm run valorant:player:pack
 //
-// Kết quả: dist/valorant-player/ và dist/riot-overlay-valorant-player-<commit>.zip
+// Kết quả: build/valorant-player/ và build/riot-overlay-valorant-player-<commit>.zip
+// (không dùng dist/ vì `npm run build` của Studio xoá sạch thư mục đó)
 // Danh sách file được lấy bằng cách dò import từ player/app.mjs, nên thêm module mới không phải sửa script này.
 // Player chỉ cần Windows x64 + Node.js 20+. Spectra Client chính thức vẫn được tải lúc chạy lần đầu (kiểm SHA256),
 // không đóng kèm vào gói. Riêng gói GEP thật (~22 MB) được kèm ở gep-packages/ khi máy build đã có bản pin,
@@ -16,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const host = resolve(root, "collector/hosts/valorant-collector");
-const outDir = resolve(root, "dist/valorant-player");
+const outDir = resolve(root, "build/valorant-player");
 const entries = ["player/app.mjs"];
 // File được đọc lúc chạy (không qua import): UI tĩnh, thông tin bản Client đã pin, tap nạp vào main process của Client.
 const assets = [
@@ -198,7 +199,7 @@ await writeFile(
   `\ufeff${guide(commit)}`.replace(/\r?\n/g, "\r\n"),
 );
 
-const zipPath = resolve(root, `dist/riot-overlay-valorant-player-${commit}.zip`);
+const zipPath = resolve(root, `build/riot-overlay-valorant-player-${commit}.zip`);
 await zip(outDir, zipPath);
 console.log(`[pack] ${files.length} file nguồn → ${toPosix(relative(root, outDir))}/`);
 console.log(

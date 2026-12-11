@@ -201,7 +201,8 @@ chưa từng tải gói thật thì lệnh `gep` báo `stub`/`missing`. Khi Spec
 ## Bản player kèm GEP + code 5 ký tự (10/12/2026)
 
 Gói player `npm run valorant:player:pack` giờ nặng 21,65 MB thay vì 0,62 MB vì kèm `gep-packages/` (2 file
-`.owepk`, 21,5 MB). Lý do: máy player chưa từng tải được gói thật thì GEP 0.0.0 và không đọc được trận.
+`.owepk`, 21,5 MB); kết quả ghi vào `build/` (không phải `dist/`, vì `npm run build` của Studio xoá sạch
+`dist/`). Lý do kèm gói: máy player chưa từng tải được gói thật thì GEP 0.0.0 và không đọc được trận.
 `ensureGepPackages()` tạo sẵn `local/spectra/ow-electron/<uid>/packages` rồi chép gói thật vào trước lần chạy
 đầu, khoá 0444. Bỏ kèm bằng `node scripts/dev/pack-valorant-player.mjs --no-gep`.
 

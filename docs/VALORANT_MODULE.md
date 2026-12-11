@@ -191,7 +191,9 @@ Bổ sung: theme mặc định (màu, độ mờ, font, ảnh nền và nhà tà
   `npm run valorant:player:cli -- <CODE>` (`player/join.mjs`).
 - **Gói player phát hành riêng:** `npm run valorant:player:pack` (`scripts/dev/pack-valorant-player.mjs`)
   dò import từ `player/app.mjs`, chép đúng các module cần + UI tĩnh + `client/release.json` + `tap.cjs`,
-  kèm `node_modules/ws` và `7za.exe` win x64 → `dist/valorant-player/` và zip ~0,6 MB. File
+  kèm `node_modules/ws` và `7za.exe` win x64 → `build/valorant-player/` và zip ~22 MB (gồm
+  `gep-packages/` 21,5 MB; `--no-gep` để bỏ). Ghi vào `build/` chứ không phải `dist/` vì `npm run build`
+  của Studio xoá sạch `dist/`. File
   `player-bundle.json` ở gốc gói khiến `runtime/config.mjs` coi gốc gói là workspace/moduleRoot, nên
   `local/` (Spectra Client, profile) nằm trong thư mục giải nén. Player cần Node.js 20+;
   `Start Player.cmd` kiểm tra Node rồi chạy `player/app.mjs`. Spectra Client không đóng kèm, vẫn tải lần

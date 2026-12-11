@@ -6,7 +6,7 @@ của host qua tunnel. Player **chỉ cần nhập một code 5 ký tự** do ho
 
 ## Gói player nhỏ (không cần repo)
 
-Host chạy `npm run valorant:player:pack` → `dist/riot-overlay-valorant-player-<commit>.zip` (~22 MB, có kèm
+Host chạy `npm run valorant:player:pack` → `build/riot-overlay-valorant-player-<commit>.zip` (~22 MB, có kèm
 gói GEP thật). Player giải nén, nháy đúp `Start Player.cmd` (cần Windows x64 + Node.js 20+), rồi nhập code
 như bước 2–4 bên dưới. Dữ liệu cục bộ nằm trong `local\` của thư mục giải nén.
 
